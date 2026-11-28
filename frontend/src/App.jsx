@@ -7,20 +7,42 @@ import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import Register from './pages/Register';
 import Hotels from './pages/Hotels';
+import Rooms from './pages/Rooms';
+import ClientPortal from './pages/ClientPortal';
+import Reservations from './pages/Reservations';
+import Clients from './pages/Clients';
+import Photos from './pages/Photos';
 
-// Composant pour protéger les routes
+// Protège le Dashboard : uniquement Admin et Forfaitiste
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth();
 
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <p>Chargement...</p>
+        <p className="text-gray-500">Chargement...</p>
       </div>
     );
   }
 
-  return user ? children : <Navigate to="/login" replace />;
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  // Si un client connecté tente d'accéder au Dashboard, il est redirigé vers le catalogue
+  if (!['admin', 'forfaitiste'].includes(user.role)) {
+    return <Navigate to="/catalogue" replace />;
+  }
+
+  return children;
+}
+
+// Protège les routes réservées exclusivement à l'Admin (gestion des comptes staff)
+function AdminRoute({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  if (!user) return <Navigate to="/login" replace />;
+  return user.role === 'admin' ? children : <Navigate to="/dashboard" replace />;
 }
 
 function App() {
@@ -28,28 +50,42 @@ function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          {/* ========== Routes publiques ========== */}
+          {/* ========== Espace Public / Client (aucune connexion requise) ========== */}
+          <Route path="/" element={<ClientPortal />} />
+          <Route path="/catalogue" element={<ClientPortal />} />
+
+          {/* ========== Routes publiques (Authentification) ========== */}
           <Route path="/login" element={<Login />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
 
-          {/* ========== Routes protégées (Dashboard) ========== */}
+          {/* ========== Routes protégées (Dashboard Admin & Forfaitiste) ========== */}
           <Route
-            path="/"
             element={
               <PrivateRoute>
                 <Layout />
               </PrivateRoute>
             }
           >
-            <Route index element={<Navigate to="/dashboard" replace />} />
-            <Route path="dashboard" element={<Dashboard />} />
-            <Route path="users" element={<Register />} />
-            <Route path="hotels" element={<Hotels />} />
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/hotels" element={<Hotels />} />
+            <Route path="/rooms" element={<Rooms />} />
+            <Route path="/reservations" element={<Reservations />} />
+            <Route path="/clients" element={<Clients />} />
+            <Route path="/Photos" element={<Photos />} />
+
+            <Route
+              path="/users"
+              element={
+                <AdminRoute>
+                  <Register />
+                </AdminRoute>
+              }
+            />
           </Route>
 
           {/* Redirection par défaut */}
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route path="*" element={<Navigate to="/catalogue" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

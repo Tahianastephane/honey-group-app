@@ -9,6 +9,9 @@ const PORT = process.env.PORT || 5000;
 const path = require('path');
 const hotelsRoutes = require('./routes/hotels');
 const aiRoutes = require('./routes/ai');
+const roomRoutes = require('./routes/rooms');
+const publicRoutes = require('./routes/public');
+ 
 
 app.use(cors());
 app.use(express.json());
@@ -29,6 +32,15 @@ app.use('/api/ai', aiRoutes);
 
 // Servir les fichiers uploadés
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+  
+// Route Chambre&Tarifs
+app.use('/api/rooms', roomRoutes);
+
+// Route Public
+app.use('/api/public', publicRoutes);
+
+// Photo
+app.use('/api/photos', require('./routes/photos'));
 
 app.listen(PORT, () => {
   console.log(`Serveur démarré sur http://localhost:${PORT}`);

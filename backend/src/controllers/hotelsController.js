@@ -122,103 +122,116 @@ const createHotel = async (req, res) => {
 
 // ====================== MODIFIER UN HÔTEL ======================
 const updateHotel = async (req, res) => {
+  const hotelId = parseInt(req.params.id, 10);
+  const {
+    nom_hotel,
+    type_hebergement,
+    categorie,
+    ville,
+    region,
+    adresse,
+    telephone,
+    email,
+    site_web,
+    description,
+    wifi,
+    piscine,
+    parking,
+    climatisation,
+    restaurant,
+    navette_aeroport,
+    spa_bien_etre,
+    distance_aeroport_km,
+    duree_trajet_aeroport_min,
+    heure_checkin,
+    heure_checkout,
+    devise_principale,
+    is_active,
+  } = req.body;
+
   try {
-    const { id } = req.params;
-    const {
-      nom_hotel,
-      type_hebergement,
-      categorie,
-      ville,
-      region,
-      adresse,
-      latitude,
-      longitude,
-      telephone,
-      email,
-      site_web,
-      description,
-      wifi,
-      piscine,
-      parking,
-      climatisation,
-      restaurant,
-      navette_aeroport,
-      spa_bien_etre,
-      distance_aeroport_km,
-      duree_trajet_aeroport_min,
-      heure_checkin,
-      heure_checkout,
-      devise_principale,
-      is_active,
-    } = req.body;
+    const typeClean = (type_hebergement || 'Hotel')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+
+    const catValue =
+      categorie !== '' && categorie !== null && categorie !== undefined
+        ? parseInt(categorie, 10)
+        : null;
+
+    const distValue =
+      distance_aeroport_km !== '' && distance_aeroport_km !== null && distance_aeroport_km !== undefined
+        ? parseFloat(distance_aeroport_km)
+        : null;
+
+    const dureeValue =
+      duree_trajet_aeroport_min !== '' && duree_trajet_aeroport_min !== null && duree_trajet_aeroport_min !== undefined
+        ? parseInt(duree_trajet_aeroport_min, 10)
+        : null;
 
     const result = await pool.query(
       `UPDATE hotels SET
-        nom_hotel = COALESCE($1, nom_hotel),
-        type_hebergement = COALESCE($2, type_hebergement),
-        categorie = COALESCE($3, categorie),
-        ville = COALESCE($4, ville),
-        region = COALESCE($5, region),
-        adresse = COALESCE($6, adresse),
-        latitude = COALESCE($7, latitude),
-        longitude = COALESCE($8, longitude),
-        telephone = COALESCE($9, telephone),
-        email = COALESCE($10, email),
-        site_web = COALESCE($11, site_web),
-        description = COALESCE($12, description),
-        wifi = COALESCE($13, wifi),
-        piscine = COALESCE($14, piscine),
-        parking = COALESCE($15, parking),
-        climatisation = COALESCE($16, climatisation),
-        restaurant = COALESCE($17, restaurant),
-        navette_aeroport = COALESCE($18, navette_aeroport),
-        spa_bien_etre = COALESCE($19, spa_bien_etre),
-        distance_aeroport_km = COALESCE($20, distance_aeroport_km),
-        duree_trajet_aeroport_min = COALESCE($21, duree_trajet_aeroport_min),
-        heure_checkin = COALESCE($22, heure_checkin),
-        heure_checkout = COALESCE($23, heure_checkout),
-        devise_principale = COALESCE($24, devise_principale),
-        is_active = COALESCE($25, is_active)
-      WHERE id = $26
+        nom_hotel = $1,
+        type_hebergement = $2,
+        categorie = $3,
+        ville = $4,
+        region = $5,
+        adresse = $6,
+        telephone = $7,
+        email = $8,
+        site_web = $9,
+        description = $10,
+        wifi = $11,
+        piscine = $12,
+        parking = $13,
+        climatisation = $14,
+        restaurant = $15,
+        navette_aeroport = $16,
+        spa_bien_etre = $17,
+        distance_aeroport_km = $18,
+        duree_trajet_aeroport_min = $19,
+        heure_checkin = $20,
+        heure_checkout = $21,
+        devise_principale = $22,
+        is_active = COALESCE($23, is_active)
+      WHERE id = $24
       RETURNING *`,
       [
-        nom_hotel,
-        type_hebergement,
-        categorie,
-        ville,
-        region,
-        adresse,
-        latitude,
-        longitude,
-        telephone,
-        email,
-        site_web,
-        description,
-        wifi,
-        piscine,
-        parking,
-        climatisation,
-        restaurant,
-        navette_aeroport,
-        spa_bien_etre,
-        distance_aeroport_km,
-        duree_trajet_aeroport_min,
-        heure_checkin,
-        heure_checkout,
-        devise_principale,
-        is_active,
-        id,
+        nom_hotel?.trim(),
+        typeClean,
+        Number.isNaN(catValue) ? null : catValue,
+        ville?.trim(),
+        region || null,
+        adresse || null,
+        telephone || null,
+        email || null,
+        site_web || null,
+        description || null,
+        Boolean(wifi),
+        Boolean(piscine),
+        Boolean(parking),
+        Boolean(climatisation),
+        Boolean(restaurant),
+        Boolean(navette_aeroport),
+        Boolean(spa_bien_etre),
+        Number.isNaN(distValue) ? null : distValue,
+        Number.isNaN(dureeValue) ? null : dureeValue,
+        heure_checkin || '14:00',
+        heure_checkout || '11:00',
+        devise_principale || 'EUR',
+        is_active !== undefined ? Boolean(is_active) : null,
+        hotelId,
       ]
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({ message: 'Hôtel non trouvé' });
+      return res.status(404).json({ message: 'Hôtel introuvable' });
     }
 
-    res.json(result.rows[0]);
+    res.json(result.rows.at(0));
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Erreur lors de la modification' });
+    console.error('Erreur SQL updateHotel :', error);
+    res.status(500).json({ message: error.message || 'Erreur lors de la modification' });
   }
 };
 

@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   Hotel,
   BedDouble,
+  CalendarCheck,
   Image,
   Star,
   CalendarDays,
@@ -11,6 +12,7 @@ import {
   Map,
   History,
   Users,
+  UserCheck,
   LogOut,
   ChevronDown,
   ChevronRight,
@@ -22,6 +24,8 @@ const menuItems = [
   { name: 'Tableau de bord', path: '/dashboard', icon: LayoutDashboard },
   { name: 'Hôtels', path: '/hotels', icon: Hotel },
   { name: 'Chambres & Tarifs', path: '/rooms', icon: BedDouble },
+  { name: 'Réservations', path: '/reservations', icon: CalendarCheck },
+   { name: 'Clients', path: '/clients', icon: UserCheck },
   { name: 'Photos', path: '/photos', icon: Image },
   { name: 'Avis Clients', path: '/reviews', icon: Star },
   { name: 'Disponibilités', path: '/disponibilites', icon: CalendarDays },
@@ -35,6 +39,7 @@ function Sidebar() {
   const navigate = useNavigate();
   const [usersOpen, setUsersOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState(null);
+
 
 
   const handleLogout = () => {
@@ -109,7 +114,7 @@ function Sidebar() {
 
             {/* Liste des comptes */}
             <div className="ml-4 mt-2 space-y-1 border-l border-slate-700 pl-2">
-              {(users || []).map((u) => (
+              {(users || []).filter((u) => u.role !== 'client').map((u) => (
                 <button
                   key={u.id}
                   type="button"

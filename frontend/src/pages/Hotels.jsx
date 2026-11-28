@@ -3,6 +3,8 @@ import { Plus, Pencil, Trash2, Search, X } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import AiDescriptionButton from '../components/hotels/AiDescriptionButton';
+import AiHotelSearch from '../components/hotels/AiHotelSearch';
+
 
 
 function Hotels() {
@@ -14,6 +16,7 @@ function Hotels() {
   const [editingHotel, setEditingHotel] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [aiFilling, setAiFilling] = useState(false);
 
   const initialForm = {
     nom_hotel: '',
@@ -159,9 +162,33 @@ function Hotels() {
     );
   }
 
+  // IA Champ auto
+  const handleAutoFillHotel = async () => {
+    if (!form.nom_hotel.trim()) {
+      setError("Saisissez d'abord le nom de l'hôtel pour le pré-remplir par IA.");
+      return;
+    }
+    setError('');
+    setAiFilling(true);
+    try {
+      const res = await api.post('/ai/auto-fill-hotel', {
+        nom_hotel: form.nom_hotel,
+        ville: form.ville,
+      });
+      setForm((prev) => ({
+        ...prev,
+        ...res.data.hotel,
+        nom_hotel: prev.nom_hotel, 
+      }));
+    } catch (err) {
+      setError(err.response?.data?.message || 'Erreur lors du pré-remplissage IA');
+    } finally {
+      setAiFilling(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Hôtels</h1>
@@ -191,16 +218,31 @@ function Hotels() {
       )}
 
       
-      <div className="relative max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-        <input
-          type="text"
-          placeholder="Rechercher par nom, ville ou région..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+           {/* Barre de recherche IA + filtre rapide */}
+      <div className="space-y-3">
+        <AiHotelSearch
+          onResults={(aiHotels) => {
+            setHotels(aiHotels);
+            setSearch('');
+          }}
+          onReset={() => {
+            setSearch('');
+            fetchHotels();
+          }}
         />
+
+        <div className="relative max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+          <input
+            type="text"
+            placeholder="Filtrer rapidement par nom, ville ou région..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-10 pr-4 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+          />
+        </div>
       </div>
+
 
       
       <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
@@ -314,6 +356,14 @@ function Hotels() {
                     required
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
+                  <button
+                    type="button"
+                    onClick={handleAutoFillHotel}
+                    disabled={aiFilling || !form.nom_hotel.trim()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-lg transition disabled:opacity-50"
+                  >
+                    <span>{aiFilling ? 'Remplissage IA...' : '✨ Remplir toute la fiche par IA'}</span>
+                  </button>
                 </div>
 
                 <div>
@@ -423,6 +473,10 @@ function Hotels() {
               </div>
 
               <div>
+                <AiDescriptionButton
+                  hotelData={form}
+                  onGenerated={(text) => setForm((prev) => ({ ...prev, description: text }))}
+                />
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Description
                 </label>
