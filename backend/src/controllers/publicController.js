@@ -1,11 +1,13 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
+const { OAuth2Client } = require('google-auth-library');
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
-// ====================== PUBLIC : CATALOGUE HÔTELS & TARIFS PUBLICS ======================
+// ====================== PUBLIC : CATALOGUE HÔTELS, PHOTOS, AVIS & TARIFS PUBLICS ======================
 const getPublicHotels = async (req, res) => {
   try {
-       const hotelsResult = await pool.query(`
+    const hotelsResult = await pool.query(`
       SELECT 
         h.id, h.nom_hotel, h.type_hebergement, h.categorie, h.ville, h.region,
         h.adresse, h.telephone, h.email, h.site_web, h.description,
@@ -25,7 +27,6 @@ const getPublicHotels = async (req, res) => {
       ORDER BY h.categorie DESC NULLS LAST, h.nom_hotel ASC
     `);
 
-
     const roomsResult = await pool.query(`
       SELECT 
         c.id, c.hotel_id, c.type_chambre, c.capacite_adultes, c.capacite_enfants,
@@ -39,16 +40,41 @@ const getPublicHotels = async (req, res) => {
       ORDER BY tc.prix_public ASC NULLS LAST
     `);
 
+    const photosResult = await pool.query(`
+      SELECT id, hotel_id, url_photo, legende, est_principale
+      FROM hotel_photos
+      ORDER BY est_principale DESC, id ASC
+    `);
+
+        const reviewsResult = await pool.query(`
+      SELECT id, hotel_id, auteur_nom, note, commentaire, reponse_admin, created_at
+      FROM avis_clients
+      WHERE is_approved = true
+      ORDER BY created_at DESC
+    `);
+
+
     const fullCatalogue = hotelsResult.rows.map((hotel) => {
       const hotelRooms = roomsResult.rows.filter((r) => r.hotel_id === hotel.id);
       const validPrices = hotelRooms
         .map((r) => Number(r.prix_public))
         .filter((p) => !Number.isNaN(p) && p > 0);
 
+      const hotelReviews = reviewsResult.rows.filter((rev) => rev.hotel_id === hotel.id);
+      const avgRating =
+        hotelReviews.length > 0
+          ? Number(
+              (hotelReviews.reduce((acc, r) => acc + Number(r.note), 0) / hotelReviews.length).toFixed(1)
+            )
+          : null;
+
       return {
         ...hotel,
         prix_public_min: validPrices.length > 0 ? Math.min(...validPrices) : null,
         chambres: hotelRooms,
+        photos: photosResult.rows.filter((p) => p.hotel_id === hotel.id),
+        avis: hotelReviews,
+        note_moyenne: avgRating,
       };
     });
 
@@ -58,6 +84,7 @@ const getPublicHotels = async (req, res) => {
     res.status(500).json({ message: 'Erreur lors du chargement du catalogue' });
   }
 };
+
 
 // ====================== PUBLIC : INSCRIPTION CLIENT ======================
 const registerClient = async (req, res) => {

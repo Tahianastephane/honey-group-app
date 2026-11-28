@@ -6,7 +6,9 @@ const { generateHotelDescription,
         parseTarifsFromText,
         autoGenerateHotelRates,
         autoFillHotelInfo,
-        generateHotelPhotoWithAI
+        generateHotelPhotoWithAI,
+        analyzeHotelReviews,
+        suggestReviewReply
  } = require('../controllers/aiController');
 
 
@@ -16,6 +18,9 @@ router.post('/parse-tarifs', auth(['admin', 'forfaitiste']), parseTarifsFromText
 router.post('/auto-generate-rates', auth(['admin', 'forfaitiste']), autoGenerateHotelRates);
 router.post('/auto-fill-hotel', auth(['admin', 'forfaitiste']), autoFillHotelInfo);
 router.post('/generate-photo', auth(['admin', 'forfaitiste']), generateHotelPhotoWithAI);
+router.post('/analyze-reviews', auth(['admin', 'forfaitiste']), analyzeHotelReviews);
+router.post('/reply-review', auth(['admin', 'forfaitiste']), suggestReviewReply);
+
 
 
 

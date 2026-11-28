@@ -769,6 +769,124 @@ const generateHotelPhotoWithAI = async (req, res) => {
   }
 };
 
+// ====================== 7. SYNTHÈSE QUALITÉ DES AVIS PAR IA ======================
+const analyzeHotelReviews = async (req, res) => {
+  const { hotel_id } = req.body;
+
+  try {
+    let query = `
+      SELECT a.note, a.commentaire, a.auteur_nom, h.nom_hotel
+      FROM avis_clients a
+      JOIN hotels h ON h.id = a.hotel_id
+    `;
+    const params = [];
+    if (hotel_id) {
+      query += ' WHERE a.hotel_id = $1';
+      params.push(parseInt(hotel_id, 10));
+    }
+    query += ' ORDER BY a.created_at DESC LIMIT 30';
+
+    const revRes = await pool.query(query, params);
+    const reviews = revRes.rows;
+
+    if (reviews.length === 0) {
+      return res.status(400).json({ message: 'Aucun avis disponible à analyser.' });
+    }
+
+    const avg = (reviews.reduce((s, r) => s + Number(r.note), 0) / reviews.length).toFixed(1);
+    const targetName = hotel_id ? reviews.at(0).nom_hotel : "l'ensemble du catalogue";
+
+    let summary = null;
+
+    if (ai) {
+      const reviewsList = reviews
+        .map((r) => `- [${r.nom_hotel}] (${r.note}/5) : "${r.commentaire}"`)
+        .join('\n');
+
+      const prompt = `Tu es responsable qualité chez le tour-opérateur Honey Group Madagascar.
+Analyse ces ${reviews.length} avis clients concernant ${targetName} (note moyenne ${avg}/5) :
+${reviewsList}
+
+Réponds en français avec un bilan clair et structuré en 3 lignes courtes :
+✅ Points forts : ...
+⚠️ Points à surveiller : ...
+🎯 Recommandation Honey Group : ...`;
+
+      try {
+        const response = await ai.models.generateContent({
+          model: 'gemini-flash-latest',
+          contents: prompt,
+          config: {
+            thinkingConfig: { thinkingBudget: 0 },
+            maxOutputTokens: 350,
+            temperature: 0.3,
+          },
+        });
+        summary = response.text?.trim();
+      } catch (aiErr) {
+        console.warn('Gemini indisponible pour analyzeHotelReviews, bascule locale :', aiErr.message);
+      }
+    }
+
+    // Secours local instantané
+    if (!summary) {
+      const positifs = reviews.filter((r) => r.note >= 4).length;
+      summary = `✅ Points forts : ${positifs}/${reviews.length} voyageurs satisfaits (moyenne ${avg}/5), accueil et cadre appréciés.\n⚠️ Points à surveiller : Veiller à la régularité des prestations signalées dans les commentaires.\n🎯 Recommandation Honey Group : ${
+        Number(avg) >= 4
+          ? 'Établissement recommandé en priorité pour les circuits.'
+          : 'À proposer avec suivi qualité auprès de l’hôtelier.'
+      }`;
+    }
+
+    return res.json({ summary });
+  } catch (error) {
+    console.error('Erreur analyzeHotelReviews :', error);
+    return res.status(500).json({ message: "Erreur lors de l'analyse des avis par IA." });
+  }
+};
+
+// ====================== 8. GÉNÉRATEUR DE RÉPONSE À UN AVIS CLIENT ======================
+const suggestReviewReply = async (req, res) => {
+  const { auteur_nom, nom_hotel, note, commentaire } = req.body;
+
+  try {
+    let reply = null;
+
+    if (ai) {
+      const prompt = `Rédige une réponse professionnelle, chaleureuse et concise (45 mots max) au nom de l'équipe Honey Group Madagascar à cet avis client :
+- Client : ${auteur_nom}
+- Hôtel : ${nom_hotel}
+- Note : ${note}/5
+- Commentaire : "${commentaire}"`;
+
+      try {
+        const response = await ai.models.generateContent({
+          model: 'gemini-flash-latest',
+          contents: prompt,
+          config: {
+            thinkingConfig: { thinkingBudget: 0 },
+            maxOutputTokens: 200,
+            temperature: 0.4,
+          },
+        });
+        reply = response.text?.trim();
+      } catch (_) {}
+    }
+
+    if (!reply) {
+      reply =
+        Number(note) >= 4
+          ? `Bonjour ${auteur_nom}, un grand merci pour votre retour positif sur ${nom_hotel} ! Toute l'équipe Honey Group est ravie que votre séjour à Madagascar vous ait pleinement satisfait.`
+          : `Bonjour ${auteur_nom}, merci d'avoir partagé votre retour concernant ${nom_hotel}. Vos remarques ont été transmises à la direction de l'établissement afin d'améliorer la qualité de service pour nos prochains voyageurs.`;
+    }
+
+    return res.json({ reply });
+  } catch (error) {
+    return res.status(500).json({ message: 'Erreur génération réponse IA' });
+  }
+};
+
+
 
 module.exports = {
   generateHotelDescription,
@@ -776,5 +894,7 @@ module.exports = {
   parseTarifsFromText,
   autoGenerateHotelRates,
   autoFillHotelInfo,
-  generateHotelPhotoWithAI
+  generateHotelPhotoWithAI,
+  analyzeHotelReviews,
+  suggestReviewReply
 };

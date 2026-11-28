@@ -10,6 +10,8 @@ const {
   updateReservationStatus,
 } = require('../controllers/publicController');
 
+
+
 router.get('/hotels', getPublicHotels);
 router.post('/register-client', registerClient);
 

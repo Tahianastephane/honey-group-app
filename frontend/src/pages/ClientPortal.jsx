@@ -1,8 +1,28 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Search, MapPin, Star, Wifi, Waves, Utensils, Sparkles, Plane, Wind,
-  CheckCircle2, LogIn, UserPlus, X, Hotel, Eye, Clock, BedDouble, Bell, XCircle
+  Search,
+  MapPin,
+  Star,
+  Wifi,
+  Waves,
+  Car,
+  Utensils,
+  Sparkles,
+  Plane,
+  Wind,
+  CheckCircle2,
+  XCircle,
+  LogIn,
+  UserPlus,
+  X,
+  Hotel,
+  Eye,
+  Clock,
+  BedDouble,
+  ChevronLeft,
+  ChevronRight,
+  Bell,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -93,6 +113,31 @@ function Field({ label, children }) {
   );
 }
 
+// Rangée d'étoiles en lecture seule (note sur 5)
+function Stars({ value = 0, size = 14 }) {
+  const rounded = Math.round(Number(value) || 0);
+  return (
+    <span className="inline-flex items-center gap-0.5" role="img" aria-label={`Note : ${value} sur 5`}>
+      {[1, 2, 3, 4, 5].map((i) => (
+        <Star
+          key={i}
+          size={size}
+          fill={i <= rounded ? '#D9A441' : 'none'}
+          className={i <= rounded ? 'text-[#D9A441]' : 'text-[#C9D4D1]'}
+        />
+      ))}
+    </span>
+  );
+}
+
+const formatAvisDate = (d) => {
+  if (!d) return null;
+  const date = new Date(d);
+  return Number.isNaN(date.getTime())
+    ? null
+    : date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+};
+
 function ClientPortal() {
   const { user, login, logout } = useAuth();
 
@@ -108,7 +153,9 @@ function ClientPortal() {
   const [authMode, setAuthMode] = useState('register');
   const [authForm, setAuthForm] = useState({ nom: '', email: '', telephone: '', password: '' });
   const [authError, setAuthError] = useState('');
-
+  const [reviewForm, setReviewForm] = useState({ note: 5, commentaire: '' });
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewMessage, setReviewMessage] = useState('');
   const [bookingHotel, setBookingHotel] = useState(null);
   const [bookingForm, setBookingForm] = useState({
     chambre_id: '',
@@ -122,32 +169,37 @@ function ClientPortal() {
   const [bookingSuccess, setBookingSuccess] = useState('');
   const [bookingError, setBookingError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
+  const [photoIndex, setPhotoIndex] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
   const [seen, setSeen] = useState({});
   const [highlight, setHighlight] = useState(new Set());
   const notifRef = useRef(null);
 
- const fetchCatalogue = useCallback(async () => {
-  try {
-    const res = await api.get('/public/hotels');
-    // Ne met à jour que si le catalogue a changé (évite les rechargements inutiles des images)
-    setHotels((prev) => (JSON.stringify(prev) === JSON.stringify(res.data) ? prev : res.data));
-  } catch (err) {
-    console.error('Erreur catalogue :', err);
-  } finally {
-    setLoading(false);
-  }
-}, []);
+  const fetchCatalogue = useCallback(async () => {
+    try {
+      const res = await api.get('/public/hotels');
+      // Ne met à jour que si le catalogue a changé (évite les rechargements inutiles des images)
+      setHotels((prev) => (JSON.stringify(prev) === JSON.stringify(res.data) ? prev : res.data));
+    } catch (err) {
+      console.error('Erreur catalogue :', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-// Actualisation automatique du catalogue (photos, tarifs, nouveaux hôtels) toutes les 10 secondes
-useEffect(() => {
-  fetchCatalogue();
-  const tick = () => { if (document.visibilityState === 'visible') fetchCatalogue(); };
-  const timer = setInterval(tick, 10000);
-  document.addEventListener('visibilitychange', tick);
-  return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
-}, [fetchCatalogue]);
+  const openHotelDetails = (hotel) => {
+    setPhotoIndex(0);
+    setDetailHotel(hotel);
+  };
+
+  // Actualisation automatique du catalogue (photos, tarifs, nouveaux hôtels) toutes les 10 secondes
+  useEffect(() => {
+    fetchCatalogue();
+    const tick = () => { if (document.visibilityState === 'visible') fetchCatalogue(); };
+    const timer = setInterval(tick, 10000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
+  }, [fetchCatalogue]);
 
   const fetchMyReservations = async () => {
     if (!user) return;
@@ -203,6 +255,40 @@ useEffect(() => {
       try { localStorage.setItem(seenKey, JSON.stringify(next)); } catch { /* stockage indisponible */ }
     }
     setNotifOpen(!notifOpen);
+  };
+
+  const handleReviewSubmit = async (e) => {
+    e.preventDefault();
+    if (!detailHotel || !reviewForm.commentaire.trim()) return;
+    setReviewLoading(true);
+    setReviewMessage('');
+    try {
+      const res = await api.post('/reviews', {
+        hotel_id: detailHotel.id,
+        note: reviewForm.note,
+        commentaire: reviewForm.commentaire,
+      });
+
+      const newReview = res.data.review;
+      const updatedAvis = [newReview, ...(detailHotel.avis || [])];
+      const updatedAvg = Number(
+        (updatedAvis.reduce((sum, r) => sum + Number(r.note), 0) / updatedAvis.length).toFixed(1)
+      );
+
+      // Mettre à jour la modale et la liste globale des hôtels
+      setDetailHotel({ ...detailHotel, avis: updatedAvis, note_moyenne: updatedAvg });
+      setHotels((prev) =>
+        prev.map((h) =>
+          h.id === detailHotel.id ? { ...h, avis: updatedAvis, note_moyenne: updatedAvg } : h
+        )
+      );
+      setReviewForm({ note: 5, commentaire: '' });
+      setReviewMessage('Merci ! Votre avis a bien été publié.');
+    } catch (err) {
+      alert(err.response?.data?.message || "Erreur lors de l'envoi de votre avis.");
+    } finally {
+      setReviewLoading(false);
+    }
   };
 
   const filteredHotels = hotels.filter((h) => {
@@ -297,13 +383,13 @@ useEffect(() => {
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0F2A2E] text-white">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#D9A441] text-[#0F2A2E]">
-              <Hotel size={19} />
-            </div>
-            <div className="leading-tight">
-              <span className="hg-serif block text-lg font-semibold">Honey Group</span>
-              <span className="hidden text-xs text-white/60 sm:block">Portail voyageurs</span>
-            </div>
+            <img
+              src="/logo .png"
+              alt="Honey Group"
+              className="h-11 w-11 shrink-0 rounded-full"
+            />
+            <span className="hidden h-6 w-px bg-white/20 sm:block" aria-hidden="true" />
+            <span className="hidden text-sm text-white/70 sm:block">Portail voyageurs</span>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
@@ -466,40 +552,39 @@ useEffect(() => {
               return (
                 <article key={hotel.id} className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#D5DEDB] bg-white transition-shadow hover:shadow-lg">
                   <div>
-                   <div
-                          className="relative flex h-44 flex-col justify-between overflow-hidden p-4"
-                          style={{ background: `linear-gradient(145deg, ${from}, ${to})` }}
-                        >
-                          {hotel.photo_principale && (
-                            <>
-                              <img
-                                src={`http://localhost:5000${hotel.photo_principale}`}
-                                alt={hotel.nom_hotel}
-                                className="absolute inset-0 h-full w-full object-cover"
-                              />
-                              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-black/20" />
-                            </>
-                          )}
+                    <div
+                      className="relative flex h-44 flex-col justify-between overflow-hidden p-4"
+                      style={{ background: `linear-gradient(145deg, ${from}, ${to})` }}
+                    >
+                      {hotel.photo_principale && (
+                        <>
+                          <img
+                            src={`http://localhost:5000${hotel.photo_principale}`}
+                            alt={hotel.nom_hotel}
+                            className="absolute inset-0 h-full w-full object-cover"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-black/20" />
+                        </>
+                      )}
 
-                          <div className="relative z-10 flex items-center justify-between">
-                            <span className="rounded-md bg-white/95 px-2.5 py-1 text-xs font-semibold text-[#0F2A2E]">
-                              {hotel.type_hebergement}
-                            </span>
-                            {hotel.categorie && (
-                              <span className="inline-flex items-center gap-1 rounded-md bg-[#D9A441] px-2.5 py-1 text-xs font-semibold text-[#0F2A2E]">
-                                {hotel.categorie} <Star size={12} fill="currentColor" />
-                              </span>
-                            )}
-                          </div>
+                      <div className="relative z-10 flex items-center justify-between">
+                        <span className="rounded-md bg-white/95 px-2.5 py-1 text-xs font-semibold text-[#0F2A2E]">
+                          {hotel.type_hebergement}
+                        </span>
+                        {hotel.categorie && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-[#D9A441] px-2.5 py-1 text-xs font-semibold text-[#0F2A2E]">
+                            {hotel.categorie} <Star size={12} fill="currentColor" />
+                          </span>
+                        )}
+                      </div>
 
-                          <div className="relative z-10 text-white">
-                            <h3 className="hg-serif text-xl font-semibold leading-snug">{hotel.nom_hotel}</h3>
-                            <p className="mt-1 flex items-center gap-1 text-sm text-white/75">
-                              <MapPin size={14} /> {hotel.ville}{hotel.region ? `, ${hotel.region}` : ''}
-                            </p>
-                          </div>
-                        </div>
-
+                      <div className="relative z-10 text-white">
+                        <h3 className="hg-serif text-xl font-semibold leading-snug">{hotel.nom_hotel}</h3>
+                        <p className="mt-1 flex items-center gap-1 text-sm text-white/75">
+                          <MapPin size={14} /> {hotel.ville}{hotel.region ? `, ${hotel.region}` : ''}
+                        </p>
+                      </div>
+                    </div>
 
                     <div className="space-y-3 p-5">
                       <p className="line-clamp-3 text-sm leading-relaxed text-[#4A5B5E]">
@@ -541,7 +626,6 @@ useEffect(() => {
             })}
           </div>
         )}
-
       </main>
 
       {/* ---------- Détails de l'hôtel ---------- */}
@@ -550,20 +634,93 @@ useEffect(() => {
           <div className="flex items-start justify-between bg-[#0F2A2E] p-6 text-white">
             <div>
               <p className="text-sm text-[#D9A441]">
-                {detailHotel.type_hebergement}{detailHotel.categorie ? `, ${detailHotel.categorie} étoiles` : ''}
+                {detailHotel.type_hebergement}
+                {detailHotel.categorie ? `, ${detailHotel.categorie} étoiles` : ''}
               </p>
               <h3 className="hg-serif mt-1 text-2xl font-semibold">{detailHotel.nom_hotel}</h3>
               <p className="mt-1.5 flex items-center gap-1 text-sm text-white/70">
-                <MapPin size={14} /> {detailHotel.adresse || detailHotel.ville}{detailHotel.region ? ` (${detailHotel.region})` : ''}
+                <MapPin size={14} /> {detailHotel.adresse || detailHotel.ville}
+                {detailHotel.region ? ` (${detailHotel.region})` : ''}
               </p>
             </div>
             <CloseButton light onClick={() => setDetailHotel(null)} />
           </div>
 
+          {detailHotel.photos?.length > 0 && (() => {
+            const total = detailHotel.photos.length;
+            const currentPhoto = detailHotel.photos[photoIndex] || detailHotel.photos[0];
+            const prevPhoto = () => setPhotoIndex((prev) => (prev - 1 + total) % total);
+            const nextPhoto = () => setPhotoIndex((prev) => (prev + 1) % total);
+
+            return (
+              <div className="px-6 pt-6">
+                <div className="mb-2 flex items-center justify-between">
+                  <h4 className="hg-serif text-lg font-semibold">Galerie photos</h4>
+                  <span className="text-xs font-semibold text-[#0E5C5C]">
+                    {photoIndex + 1} / {total}
+                  </span>
+                </div>
+
+                <div className="relative h-64 w-full overflow-hidden rounded-xl border border-[#D5DEDB] bg-[#0F2A2E] sm:h-72">
+                  <img
+                    src={`http://localhost:5000${currentPhoto.url_photo}`}
+                    alt={currentPhoto.legende || detailHotel.nom_hotel}
+                    className="h-full w-full object-cover transition-all duration-300"
+                  />
+
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/80 via-black/30 to-transparent px-4 py-3">
+                    <span className="truncate text-xs font-medium text-white sm:text-sm">
+                      {currentPhoto.legende || detailHotel.nom_hotel}
+                    </span>
+
+                    {total > 1 && (
+                      <div className="flex items-center gap-1.5">
+                        {detailHotel.photos.map((_, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => setPhotoIndex(i)}
+                            aria-label={`Voir la photo ${i + 1}`}
+                            className={`h-2 rounded-full transition-all ${
+                              i === photoIndex ? 'w-5 bg-[#D9A441]' : 'w-2 bg-white/55 hover:bg-white'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {total > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={prevPhoto}
+                        aria-label="Photo précédente"
+                        className="absolute left-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/80"
+                      >
+                        <ChevronLeft size={20} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={nextPhoto}
+                        aria-label="Photo suivante"
+                        className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/80"
+                      >
+                        <ChevronRight size={20} />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="space-y-7 p-6">
             <div>
               <h4 className="hg-serif mb-2 text-lg font-semibold">Présentation</h4>
-              <p className="text-sm leading-relaxed text-[#4A5B5E]">{detailHotel.description || 'Aucune description renseignée.'}</p>
+              <p className="text-sm leading-relaxed text-[#4A5B5E]">
+                {detailHotel.description || 'Aucune description renseignée.'}
+              </p>
             </div>
 
             <div className="grid grid-cols-1 gap-4 rounded-xl bg-[#EEF3F1] p-4 text-sm sm:grid-cols-2">
@@ -571,7 +728,10 @@ useEffect(() => {
                 <Clock size={18} className="text-[#0E5C5C]" />
                 <div>
                   <p className="text-[#5B6B6E]">Arrivée / départ</p>
-                  <p className="font-semibold">{detailHotel.heure_checkin?.slice(0, 5) || '14:00'} / {detailHotel.heure_checkout?.slice(0, 5) || '11:00'}</p>
+                  <p className="font-semibold">
+                    {detailHotel.heure_checkin?.slice(0, 5) || '14:00'} /{' '}
+                    {detailHotel.heure_checkout?.slice(0, 5) || '11:00'}
+                  </p>
                 </div>
               </div>
               {detailHotel.distance_aeroport_km && (
@@ -579,7 +739,9 @@ useEffect(() => {
                   <Plane size={18} className="text-[#0E5C5C]" />
                   <div>
                     <p className="text-[#5B6B6E]">Aéroport</p>
-                    <p className="font-semibold">{detailHotel.distance_aeroport_km} km ({detailHotel.duree_trajet_aeroport_min || '?'} min)</p>
+                    <p className="font-semibold">
+                      {detailHotel.distance_aeroport_km} km ({detailHotel.duree_trajet_aeroport_min || '?'} min)
+                    </p>
                   </div>
                 </div>
               )}
@@ -590,11 +752,15 @@ useEffect(() => {
               {detailHotel.chambres?.length > 0 ? (
                 <div className="space-y-2.5">
                   {detailHotel.chambres.map((c, idx) => (
-                    <div key={idx} className="flex flex-col justify-between gap-2 rounded-xl border border-[#D5DEDB] p-4 sm:flex-row sm:items-center">
+                    <div
+                      key={idx}
+                      className="flex flex-col justify-between gap-2 rounded-xl border border-[#D5DEDB] p-4 sm:flex-row sm:items-center"
+                    >
                       <div>
                         <p className="font-semibold">{c.type_chambre}</p>
                         <p className="text-sm text-[#5B6B6E]">
-                          {c.capacite_adultes} adulte(s), {c.capacite_enfants} enfant(s), {FORMULE_NOMS[c.formule] || c.formule}
+                          {c.capacite_adultes} adulte(s), {c.capacite_enfants} enfant(s),{' '}
+                          {FORMULE_NOMS[c.formule] || c.formule}
                           {c.nom_saison ? `, ${c.nom_saison}` : ''}
                         </p>
                       </div>
@@ -609,9 +775,153 @@ useEffect(() => {
               )}
             </div>
 
+            {/* ---------- Avis des voyageurs ---------- */}
+            <div className="space-y-5 border-t border-[#E3EAE8] pt-6">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h4 className="hg-serif text-lg font-semibold">Avis des voyageurs</h4>
+                  <p className="text-sm text-[#5B6B6E]">
+                    {detailHotel.avis?.length || 0} avis publié{(detailHotel.avis?.length || 0) > 1 ? 's' : ''}
+                  </p>
+                </div>
+                {detailHotel.note_moyenne && (
+                  <div className="flex items-center gap-3 rounded-xl bg-[#FBF3E1] px-4 py-2.5">
+                    <span className="hg-serif text-3xl font-semibold leading-none text-[#0F2A2E]">
+                      {detailHotel.note_moyenne}
+                    </span>
+                    <div>
+                      <Stars value={detailHotel.note_moyenne} size={15} />
+                      <p className="mt-0.5 text-xs text-[#5B6B6E]">sur 5</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Formulaire d'ajout (si connecté) ou invitation à se connecter */}
+              {user ? (
+                <form onSubmit={handleReviewSubmit} className="space-y-3 rounded-xl border border-[#D5DEDB] bg-[#F9FBFA] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-[#0F2A2E]">
+                      Donnez votre avis en tant que {user.nom}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((starVal) => (
+                        <button
+                          key={starVal}
+                          type="button"
+                          onClick={() => setReviewForm({ ...reviewForm, note: starVal })}
+                          aria-label={`${starVal} étoile${starVal > 1 ? 's' : ''}`}
+                          aria-pressed={starVal === reviewForm.note}
+                          className="rounded p-0.5 transition-transform hover:scale-110"
+                        >
+                          <Star
+                            size={20}
+                            fill={starVal <= reviewForm.note ? '#D9A441' : 'none'}
+                            className={starVal <= reviewForm.note ? 'text-[#D9A441]' : 'text-[#C9D4D1]'}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={3}
+                    required
+                    value={reviewForm.commentaire}
+                    onChange={(e) => setReviewForm({ ...reviewForm, commentaire: e.target.value })}
+                    placeholder="Partagez votre expérience sur cet établissement..."
+                    aria-label="Votre commentaire"
+                    className={C.field}
+                  />
+
+                  <div className="flex items-center justify-between gap-3">
+                    {reviewMessage ? (
+                      <span className="text-sm font-medium text-emerald-700">{reviewMessage}</span>
+                    ) : (
+                      <span />
+                    )}
+                    <button type="submit" disabled={reviewLoading} className={`${C.btn} !px-4 !py-2`}>
+                      {reviewLoading ? 'Publication...' : 'Publier mon avis'}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <p className="rounded-xl border border-[#D5DEDB] bg-[#F9FBFA] px-4 py-3.5 text-sm text-[#4A5B5E]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDetailHotel(null);
+                      setAuthMode('login');
+                      setShowAuthModal(true);
+                    }}
+                    className="font-semibold text-[#0E5C5C] underline underline-offset-4"
+                  >
+                    Connectez-vous
+                  </button>{' '}
+                  pour laisser une note et un commentaire sur cet établissement.
+                </p>
+              )}
+
+              {/* Fil de commentaires : chaque avis, avec la réponse de l'établissement en sous-commentaire */}
+              {detailHotel.avis?.length > 0 ? (
+                <div className="max-h-80 space-y-3 overflow-y-auto pr-1">
+                  {detailHotel.avis.map((rev) => {
+                    const date = formatAvisDate(rev.created_at);
+                    return (
+                      <article key={rev.id} className="rounded-xl border border-[#E3EAE8] bg-white p-4">
+                        {/* Commentaire du client */}
+                        <div className="flex gap-3">
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#EEF3F1] text-sm font-semibold text-[#0E5C5C]">
+                            {rev.auteur_nom?.charAt(0)?.toUpperCase() || '?'}
+                          </span>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                              <p className="text-sm font-semibold text-[#0F2A2E]">{rev.auteur_nom}</p>
+                              <Stars value={rev.note} size={14} />
+                            </div>
+                            {date && <p className="text-xs text-[#8A9899]">{date}</p>}
+                            <p className="mt-2 text-sm leading-relaxed text-[#4A5B5E]">{rev.commentaire}</p>
+
+                            {/* Sous-commentaire : réponse de l'établissement */}
+                            {rev.reponse_admin && (
+                              <div className="mt-3 flex gap-2.5 border-l-2 border-[#CFE0DC] pl-3.5">
+                                <img
+                                      src="/logo .png"
+                                      alt="Honey Group"
+                                      className="mt-0.5 h-8 w-8 shrink-0 rounded-full ring-1 ring-[#D5DEDB]"
+                                    />
+                                <div className="min-w-0 flex-1 rounded-xl rounded-tl-sm bg-[#F4F7F6] px-3.5 py-2.5">
+                                  <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#0F2A2E]">
+                                    Honey Group
+                                    <span className="rounded-full bg-[#0E5C5C] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                                      Établissement
+                                    </span>
+                                  </p>
+                                  <p className="mt-1 text-sm leading-relaxed text-[#2A3F43]">{rev.reponse_admin}</p>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="rounded-xl border border-dashed border-[#C9D4D1] px-4 py-6 text-center text-sm text-[#5B6B6E]">
+                  Aucun avis publié pour le moment. Soyez le premier à partager votre expérience.
+                </p>
+              )}
+            </div>
+
             <div className="flex justify-end gap-3 border-t border-[#E3EAE8] pt-4">
-              <button onClick={() => setDetailHotel(null)} className={C.ghost}>Fermer</button>
-              <button onClick={() => handleReserveClick(detailHotel)} className={C.btn}>Réserver cet établissement</button>
+              <button onClick={() => setDetailHotel(null)} className={C.ghost}>
+                Fermer
+              </button>
+              <button onClick={() => handleReserveClick(detailHotel)} className={C.btn}>
+                Réserver cet établissement
+              </button>
             </div>
           </div>
         </Modal>

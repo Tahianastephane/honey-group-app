@@ -12,6 +12,7 @@ import ClientPortal from './pages/ClientPortal';
 import Reservations from './pages/Reservations';
 import Clients from './pages/Clients';
 import Photos from './pages/Photos';
+import Reviews from './pages/Reviews';
 
 // Protège le Dashboard : uniquement Admin et Forfaitiste
 function PrivateRoute({ children }) {
@@ -73,6 +74,7 @@ function App() {
             <Route path="/reservations" element={<Reservations />} />
             <Route path="/clients" element={<Clients />} />
             <Route path="/Photos" element={<Photos />} />
+            <Route path="/Reviews" element={<Reviews />} />
 
             <Route
               path="/users"

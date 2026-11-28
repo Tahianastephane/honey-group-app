@@ -42,6 +42,9 @@ app.use('/api/public', publicRoutes);
 // Photo
 app.use('/api/photos', require('./routes/photos'));
 
+// View 
+app.use('/api/reviews', require('./routes/reviews'));
+
 app.listen(PORT, () => {
   console.log(`Serveur démarré sur http://localhost:${PORT}`);
 });
