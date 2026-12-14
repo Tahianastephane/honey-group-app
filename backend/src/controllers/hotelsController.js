@@ -1,4 +1,6 @@
 const pool = require('../config/db');
+const { logAction } = require('../utils/logger');
+
 
 // ====================== LISTE DES HÔTELS ======================
 const getAllHotels = async (req, res) => {
@@ -112,7 +114,7 @@ const createHotel = async (req, res) => {
         req.user.id,
       ]
     );
-
+    await logAction(req, 'hotels', 'INSERT', `Création de l'hôtel "${nom_hotel}"`);
     res.status(201).json(result.rows[0]);
   } catch (error) {
     console.error(error);
@@ -227,8 +229,9 @@ const updateHotel = async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ message: 'Hôtel introuvable' });
     }
+ await logAction(req, 'hotels', 'UPDATE', `Modification de l'hôtel "${nom_hotel}" (ID #${req.params.id})`);
 
-    res.json(result.rows.at(0));
+    res.json(result.rows[0]);
   } catch (error) {
     console.error('Erreur SQL updateHotel :', error);
     res.status(500).json({ message: error.message || 'Erreur lors de la modification' });
@@ -249,8 +252,9 @@ const deleteHotel = async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ message: 'Hôtel non trouvé' });
     }
-
-    res.json({ message: 'Hôtel désactivé avec succès' });
+ 
+await logAction(req, 'hotels', 'DELETE', `Suppression de l'hôtel ID #${req.params.id}`);
+    res.json({ message: 'Hôtel supprimé avec succès' });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Erreur lors de la suppression' });

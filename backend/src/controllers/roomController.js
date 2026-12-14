@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { logAction } = require('../utils/logger');
 
 // ====================== CHAMBRES ======================
 const getRoomsByHotel = async (req, res) => {
@@ -61,6 +62,7 @@ const createRoom = async (req, res) => {
         nombre_unites ? parseInt(nombre_unites, 10) : 1,
       ]
     );
+    await logAction(req, 'chambres', 'INSERT', `Ajout chambre "${type_chambre}" (Hôtel #${hotel_id})`);
 
     res.status(201).json(result.rows.at(0));
   } catch (error) {
@@ -108,6 +110,7 @@ const updateRoom = async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ message: 'Chambre introuvable' });
     }
+    await logAction(req, 'chambres', 'UPDATE', `Modification chambre "${type_chambre}" (ID #${roomId})`);
 
     res.json(result.rows.at(0));
   } catch (error) {
@@ -124,6 +127,8 @@ const deleteRoom = async (req, res) => {
     res.json({ message: 'Chambre supprimée' });
   } catch (error) {
     console.error('Erreur deleteRoom :', error);
+        await logAction(req, 'chambres', 'DELETE', `Suppression chambre ID #${roomId}`);
+
     res.status(500).json({ message: 'Erreur suppression chambre' });
   }
 };
@@ -164,6 +169,7 @@ const createSeason = async (req, res) => {
        RETURNING *`,
       [parseInt(hotel_id, 10), nom_saison.trim(), date_debut, date_fin]
     );
+    await logAction(req, 'saisons', 'INSERT', `Ajout saison "${nom_saison}" (Hôtel #${hotel_id})`);
 
     res.status(201).json(result.rows.at(0));
   } catch (error) {
@@ -178,6 +184,8 @@ const deleteSeason = async (req, res) => {
     await pool.query('DELETE FROM saisons WHERE id = $1', [seasonId]);
     res.json({ message: 'Saison supprimée' });
   } catch (error) {
+        await logAction(req, 'saisons', 'DELETE', `Suppression saison ID #${seasonId}`);
+
     res.status(500).json({ message: 'Erreur suppression saison' });
   }
 };
@@ -253,6 +261,12 @@ const createTarif = async (req, res) => {
         vignette_touristique !== '' && vignette_touristique !== null ? parseFloat(vignette_touristique) : 0,
       ]
     );
+    await logAction(
+      req,
+      'tarifs_chambres',
+      'UPDATE',
+      `Modification tarif ID #${req.params.id} (${req.body.formule || ''} : ${req.body.prix_achat_net || ''} ${req.body.devise || ''})`
+    );
 
     res.status(201).json(result.rows.at(0));
   } catch (error) {
@@ -266,7 +280,7 @@ const deleteTarif = async (req, res) => {
   try {
     await pool.query('DELETE FROM tarifs_chambres WHERE id = $1', [tarifId]);
     res.json({ message: 'Tarif supprimé' });
-  } catch (error) {
+  } catch (error) {       await logAction(req, 'tarifs_chambres', 'DELETE', `Suppression tarif ID #${req.params.id}`);
     res.status(500).json({ message: 'Erreur suppression tarif' });
   }
 };
@@ -286,6 +300,13 @@ const updateSeason = async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ message: 'Saison introuvable' });
     }
+        await logAction(
+      req,
+      'saisons',
+      'UPDATE',
+      `Modification saison "${req.body.nom_saison || ''}" (ID #${req.params.id})`
+    );
+
     res.json(result.rows.at(0));
   } catch (error) {
     console.error('Erreur updateSeason :', error);
@@ -336,6 +357,12 @@ const updateTarif = async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ message: 'Tarif introuvable' });
     }
+     await logAction(
+      req,
+      'tarifs_chambres',
+      'UPDATE',
+      `Modification tarif ID #${req.params.id} (${req.body.formule || ''} : ${req.body.prix_achat_net || ''} ${req.body.devise || ''})`
+    );
     res.json(result.rows.at(0));
   } catch (error) {
     console.error('Erreur updateTarif :', error);

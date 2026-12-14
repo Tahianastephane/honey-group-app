@@ -22,19 +22,28 @@ function Clients() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
 
-  const fetchClients = async () => {
+  const fetchClients = async (silent = false) => {
     try {
       const res = await api.get('/auth/users');
       setClients((res.data || []).filter((u) => u.role === 'client'));
     } catch (err) {
       console.error('Erreur chargement clients :', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchClients();
+    fetchClients(false);
+
+    const interval = setInterval(() => fetchClients(true), 4000);
+    const onFocus = () => fetchClients(true);
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   const handleDeleteClient = async (id, nom) => {
@@ -42,7 +51,7 @@ function Clients() {
     try {
       await api.delete(`/auth/users/${id}`);
       setMessage(`Compte de ${nom} supprimé.`);
-      fetchClients();
+      fetchClients(true);
     } catch (err) {
       console.error(err);
     }
@@ -138,9 +147,17 @@ function Clients() {
                 <tr key={c.id} className="transition-colors hover:bg-slate-50">
                   <td className="px-4 py-3.5">
                     <div className="flex items-center gap-3">
-                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${avatarTone(c.nom)}`}>
-                        {c.nom?.charAt(0)?.toUpperCase()}
-                      </div>
+                      {c.photo ? (
+                        <img
+                          src={`http://localhost:5000${c.photo}`}
+                          alt={c.nom}
+                          className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+                        />
+                      ) : (
+                        <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${avatarTone(c.nom)}`}>
+                          {c.nom?.charAt(0)?.toUpperCase()}
+                        </div>
+                      )}
                       <span className="font-medium text-slate-900">{c.nom}</span>
                     </div>
                   </td>

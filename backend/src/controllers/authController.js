@@ -10,11 +10,11 @@ const login = async (req, res) => {
   const fs = require('fs');
   const path = require('path');
 
-
   try {
+       
     const result = await pool.query(
-      'SELECT * FROM users WHERE email = $1',
-      [email]
+      'SELECT id, nom, email, password, role, telephone, photo, is_active FROM users WHERE email = $1',
+      [email.trim().toLowerCase()]
     );
 
     if (result.rows.length === 0) {
@@ -49,15 +49,18 @@ const login = async (req, res) => {
       { expiresIn: '8h' }
     );
 
-    res.json({
+        res.json({
       token,
       user: {
         id: user.id,
         nom: user.nom,
         email: user.email,
         role: user.role,
+        telephone: user.telephone,
+        photo: user.photo,
       },
     });
+
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Erreur serveur' });

@@ -23,7 +23,7 @@ const getReviews = async (req, res) => {
   }
 };
 
-// Ajouter un avis (Client connecté depuis /catalogue, ou Staff)
+// Ajouter un avis 
 const createReview = async (req, res) => {
   const { hotel_id, note, commentaire } = req.body;
   try {

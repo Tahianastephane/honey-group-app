@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import api from '../services/api';
 
+
 const POLL_MS = 10000; // actualisation automatique toutes les 10 secondes
 
 const BADGES = {
@@ -39,6 +40,7 @@ function Reservations() {
   const [newIds, setNewIds] = useState(new Set());
   const [notice, setNotice] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
+  
 
   const knownIds = useRef(new Set());
   const firstLoad = useRef(true);

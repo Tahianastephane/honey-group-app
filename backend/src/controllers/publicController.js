@@ -1,8 +1,9 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
-const { OAuth2Client } = require('google-auth-library');
-const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+const { logAction } = require('../utils/logger');
+
+
 
 // ====================== PUBLIC : CATALOGUE HÔTELS, PHOTOS, AVIS & TARIFS PUBLICS ======================
 const getPublicHotels = async (req, res) => {
@@ -53,6 +54,26 @@ const getPublicHotels = async (req, res) => {
       ORDER BY created_at DESC
     `);
 
+    const dispoResult = await pool.query(`
+          SELECT id, hotel_id, chambre_id, date_debut, date_fin, chambres_allouees, statut
+          FROM disponibilites
+          WHERE date_fin >= CURRENT_DATE
+          ORDER BY date_debut ASC
+        `);
+
+            const promosResult = await pool.query(`
+      SELECT id, hotel_id, titre, description, remise_pourcent, code_promo, date_debut, date_fin
+      FROM promotions
+      WHERE is_active = true AND date_fin >= CURRENT_DATE
+      ORDER BY remise_pourcent DESC
+    `);
+
+     const activitesResult = await pool.query(`
+      SELECT id, hotel_id, nom_activite, categorie, duree, tarif, devise, description
+      FROM activites_touristiques
+      ORDER BY id ASC
+    `)
+
 
     const fullCatalogue = hotelsResult.rows.map((hotel) => {
       const hotelRooms = roomsResult.rows.filter((r) => r.hotel_id === hotel.id);
@@ -68,14 +89,18 @@ const getPublicHotels = async (req, res) => {
             )
           : null;
 
-      return {
+                return {
         ...hotel,
         prix_public_min: validPrices.length > 0 ? Math.min(...validPrices) : null,
         chambres: hotelRooms,
         photos: photosResult.rows.filter((p) => p.hotel_id === hotel.id),
         avis: hotelReviews,
         note_moyenne: avgRating,
+        disponibilites: dispoResult.rows.filter((d) => d.hotel_id === hotel.id),
+        promotions: promosResult.rows.filter((pr) => pr.hotel_id === hotel.id),
+        activites: activitesResult.rows.filter((a) => a.hotel_id === hotel.id),
       };
+
     });
 
     res.json(fullCatalogue);
@@ -84,6 +109,7 @@ const getPublicHotels = async (req, res) => {
     res.status(500).json({ message: 'Erreur lors du chargement du catalogue' });
   }
 };
+    
 
 
 // ====================== PUBLIC : INSCRIPTION CLIENT ======================
@@ -95,13 +121,14 @@ const registerClient = async (req, res) => {
       return res.status(400).json({ message: 'Nom, email et mot de passe obligatoires.' });
     }
 
+    const photoPath = req.file ? `/uploads/${req.file.filename}` : null;
     const hash = await bcrypt.hash(password, 10);
 
     const result = await pool.query(
-      `INSERT INTO users (nom, email, password, role, telephone, is_active)
-       VALUES ($1, $2, $3, 'client', $4, true)
+      `INSERT INTO users (nom, email, password, role, telephone, photo, is_active)
+       VALUES ($1, $2, $3, 'client', $4, $5, true)
        RETURNING id, nom, email, role, telephone, photo`,
-      [nom.trim(), email.trim().toLowerCase(), hash, telephone || null]
+      [nom.trim(), email.trim().toLowerCase(), hash, telephone || null, photoPath]
     );
 
     const client = result.rows.at(0);
@@ -110,6 +137,12 @@ const registerClient = async (req, res) => {
       { id: client.id, email: client.email, role: client.role, nom: client.nom },
       process.env.JWT_SECRET,
       { expiresIn: '24h' }
+    );
+    await logAction(
+      req,
+      'users',
+      'INSERT',
+      `Inscription nouveau client "${req.body.nom || ''}" (${req.body.email})`
     );
 
     res.status(201).json({
@@ -125,6 +158,7 @@ const registerClient = async (req, res) => {
     res.status(500).json({ message: 'Erreur lors de la création du compte client' });
   }
 };
+
 
 // ====================== CLIENT CONNECTÉ : CRÉER UNE RÉSERVATION ======================
 const createPublicReservation = async (req, res) => {
@@ -149,6 +183,23 @@ const createPublicReservation = async (req, res) => {
     if (new Date(date_depart) <= new Date(date_arrivee)) {
       return res.status(400).json({ message: 'La date de départ doit être après la date d\'arrivée.' });
     }
+        if (chambre_id) {
+      const stopSaleCheck = await pool.query(
+        `SELECT date_debut, date_fin FROM disponibilites
+         WHERE chambre_id = $1 AND statut = 'Stop-Sale'
+           AND date_debut <= $3 AND date_fin >= $2
+         LIMIT 1`,
+        [parseInt(chambre_id, 10), date_arrivee, date_depart]
+      );
+
+      if (stopSaleCheck.rows.length > 0) {
+        const p = stopSaleCheck.rows.at(0);
+        return res.status(400).json({
+          message: `Cette chambre est complète (Stop-Sale) du ${new Date(p.date_debut).toLocaleDateString('fr-FR')} au ${new Date(p.date_fin).toLocaleDateString('fr-FR')}. Veuillez choisir d'autres dates ou une autre catégorie.`,
+        });
+      }
+    }
+
 
     const userRes = await pool.query(
       'SELECT id, nom, email, telephone FROM users WHERE id = $1',
@@ -180,6 +231,12 @@ const createPublicReservation = async (req, res) => {
         commentaire || null,
       ]
     );
+    await logAction(
+      req,
+      'reservations',
+      'INSERT',
+      `Nouvelle demande de réservation pour l'hôtel #${req.body.hotel_id} (${req.body.client_nom || req.user?.nom || 'Client'})`
+    );
 
     res.status(201).json({
       message: 'Votre demande de réservation a bien été envoyée !',
@@ -190,6 +247,8 @@ const createPublicReservation = async (req, res) => {
     res.status(500).json({ message: 'Erreur lors de l\'envoi de la réservation' });
   }
 };
+
+
 
 // ====================== CLIENT CONNECTÉ : VOIR SES RÉSERVATIONS ======================
 const getMyReservations = async (req, res) => {
@@ -246,6 +305,12 @@ const updateReservationStatus = async (req, res) => {
     if (!finalStatus) {
       return res.status(400).json({ message: `Statut non reconnu : ${statut}` });
     }
+    await logAction(
+      req,
+      'reservations',
+      'UPDATE',
+      `Réservation #${req.params.id} passée au statut "${req.body.statut}"`
+    );
 
     const result = await pool.query(
       'UPDATE reservations SET statut = $1 WHERE id = $2 RETURNING *',

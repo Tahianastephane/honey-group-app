@@ -18,11 +18,13 @@ import {
   X,
   Hotel,
   Eye,
+  EyeOff,
   Clock,
   BedDouble,
   ChevronLeft,
   ChevronRight,
   Bell,
+  Camera,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -147,11 +149,12 @@ function ClientPortal() {
   const [search, setSearch] = useState('');
   const [selectedType, setSelectedType] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
-
+  const [avatarFile, setAvatarFile] = useState(null);
   const [detailHotel, setDetailHotel] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState('register');
   const [authForm, setAuthForm] = useState({ nom: '', email: '', telephone: '', password: '' });
+  const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState('');
   const [reviewForm, setReviewForm] = useState({ note: 5, commentaire: '' });
   const [reviewLoading, setReviewLoading] = useState(false);
@@ -330,19 +333,34 @@ function ClientPortal() {
     setAuthError('');
     setSubmitting(true);
     try {
+      let res;
       if (authMode === 'register') {
-        const res = await api.post('/public/register-client', authForm);
-        login(res.data.user, res.data.token);
+        const formData = new FormData();
+        formData.append('nom', authForm.nom);
+        formData.append('email', authForm.email);
+        formData.append('telephone', authForm.telephone || '');
+        formData.append('password', authForm.password);
+        if (avatarFile) {
+          formData.append('photo', avatarFile);
+        }
+
+        res = await api.post('/public/register', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
       } else {
-        const res = await api.post('/auth/login', {
+        res = await api.post('/auth/login', {
           email: authForm.email,
           password: authForm.password,
         });
-        login(res.data.user, res.data.token);
       }
+
+      login(res.data.user, res.data.token);
+
+      setAvatarFile(null);
       setShowAuthModal(false);
+      // La fenêtre de réservation de l'hôtel choisi (bookingHotel) s'ouvre toute seule une fois connecté
     } catch (err) {
-      setAuthError(err.response?.data?.message || 'Erreur d\'authentification');
+      setAuthError(err.response?.data?.message || 'Erreur lors de l’authentification');
     } finally {
       setSubmitting(false);
     }
@@ -395,10 +413,22 @@ function ClientPortal() {
           <div className="flex items-center gap-2 sm:gap-3">
             {user ? (
               <>
-                <span className="hidden text-sm text-white/70 sm:inline">
-                  Bienvenue, <strong className="font-semibold text-white">{user.nom}</strong>
-                </span>
-
+                <div className="flex items-center gap-2.5">
+                  {user.photo ? (
+                    <img
+                      src={`http://localhost:5000${user.photo}`}
+                      alt={user.nom}
+                      className="h-8 w-8 shrink-0 rounded-full border border-[#D9A441] object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#D9A441] text-xs font-bold text-[#0F2A2E]">
+                      {user.nom?.charAt(0)?.toUpperCase()}
+                    </div>
+                  )}
+                  <span className="hidden text-sm text-white/70 sm:inline">
+                    Bienvenue, <strong className="font-semibold text-white">{user.nom}</strong>
+                  </span>
+                </div>
                 <div className="relative" ref={notifRef}>
                   <button
                     type="button"
@@ -571,6 +601,11 @@ function ClientPortal() {
                         <span className="rounded-md bg-white/95 px-2.5 py-1 text-xs font-semibold text-[#0F2A2E]">
                           {hotel.type_hebergement}
                         </span>
+                        {hotel.promotions?.length > 0 && (
+                          <span className="rounded-md bg-[#D9A441] px-2.5 py-0.5 text-xs font-bold text-[#0F2A2E] shadow-sm">
+                            Promo -{Number(hotel.promotions.at(0).remise_pourcent)} %
+                          </span>
+                        )}
                         {hotel.categorie && (
                           <span className="inline-flex items-center gap-1 rounded-md bg-[#D9A441] px-2.5 py-1 text-xs font-semibold text-[#0F2A2E]">
                             {hotel.categorie} <Star size={12} fill="currentColor" />
@@ -631,6 +666,7 @@ function ClientPortal() {
       {/* ---------- Détails de l'hôtel ---------- */}
       {detailHotel && (
         <Modal label={detailHotel.nom_hotel} size="max-w-2xl">
+          {/* 1. En-tête : type, étoiles, nom et adresse de l'établissement */}
           <div className="flex items-start justify-between bg-[#0F2A2E] p-6 text-white">
             <div>
               <p className="text-sm text-[#D9A441]">
@@ -646,6 +682,7 @@ function ClientPortal() {
             <CloseButton light onClick={() => setDetailHotel(null)} />
           </div>
 
+          {/* 2. Galerie photos */}
           {detailHotel.photos?.length > 0 && (() => {
             const total = detailHotel.photos.length;
             const currentPhoto = detailHotel.photos[photoIndex] || detailHotel.photos[0];
@@ -716,6 +753,68 @@ function ClientPortal() {
           })()}
 
           <div className="space-y-7 p-6">
+            {/* 3. Offres spéciales */}
+            {detailHotel.promotions?.length > 0 && (
+              <div>
+                <h4 className="hg-serif mb-3 text-lg font-semibold">Offres spéciales</h4>
+                <div className="space-y-2">
+                  {detailHotel.promotions.map((pr) => (
+                    <div
+                      key={pr.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D9A441]/50 bg-[#FBF3E1] px-4 py-3 text-sm text-[#0F2A2E]"
+                    >
+                      <div>
+                        <p className="font-bold">
+                          {pr.titre} (-{Number(pr.remise_pourcent)} %)
+                        </p>
+                        {pr.description && <p className="mt-0.5 text-[#4A5B5E]">{pr.description}</p>}
+                      </div>
+                      {pr.code_promo && (
+                        <span className="rounded-md bg-[#0F2A2E] px-2.5 py-1 font-mono text-xs font-semibold text-[#D9A441]">
+                          Code : {pr.code_promo}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 4. Disponibilités */}
+            {detailHotel.disponibilites?.length > 0 && (
+              <div>
+                <h4 className="hg-serif mb-3 text-lg font-semibold">Disponibilités</h4>
+                <div className="space-y-2">
+                  {detailHotel.disponibilites.map((d) => {
+                    const room = detailHotel.chambres?.find((c) => c.id === d.chambre_id);
+                    const isStop = d.statut === 'Stop-Sale';
+                    return (
+                      <div
+                        key={d.id}
+                        className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl px-4 py-2.5 text-sm font-medium ${
+                          isStop
+                            ? 'border border-red-200 bg-red-50 text-red-700'
+                            : d.statut === 'Stock limité'
+                            ? 'border border-amber-200 bg-amber-50 text-amber-800'
+                            : 'border border-emerald-200 bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        <span>
+                          <strong>{room?.type_chambre || 'Chambre'}</strong>, du{' '}
+                          {new Date(d.date_debut).toLocaleDateString('fr-FR')} au{' '}
+                          {new Date(d.date_fin).toLocaleDateString('fr-FR')}
+                        </span>
+                        <span className="font-bold">
+                          {isStop ? 'Complet (Stop-Sale)' : `${d.statut} (${d.chambres_allouees} ch.)`}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 5. Présentation */}
             <div>
               <h4 className="hg-serif mb-2 text-lg font-semibold">Présentation</h4>
               <p className="text-sm leading-relaxed text-[#4A5B5E]">
@@ -747,6 +846,7 @@ function ClientPortal() {
               )}
             </div>
 
+            {/* 6. Chambres et tarifs */}
             <div>
               <h4 className="hg-serif mb-3 text-lg font-semibold">Chambres et tarifs publics</h4>
               {detailHotel.chambres?.length > 0 ? (
@@ -774,6 +874,29 @@ function ClientPortal() {
                 <p className="text-sm italic text-[#5B6B6E]">Tarifs sur demande auprès de nos forfaitistes.</p>
               )}
             </div>
+
+            {/* 7. Activités et excursions */}
+            {detailHotel.activites?.length > 0 && (
+              <div>
+                <h4 className="hg-serif mb-3 text-lg font-semibold">Activités et excursions proposées</h4>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {detailHotel.activites.map((act) => (
+                    <div key={act.id} className="rounded-xl border border-[#D5DEDB] bg-[#F9FBFA] p-3.5 text-sm">
+                      <div className="flex items-start justify-between gap-2 font-semibold text-[#0F2A2E]">
+                        <span>{act.nom_activite}</span>
+                        <span className="shrink-0 text-[#0E5C5C]">
+                          {Number(act.tarif) > 0 ? `${Number(act.tarif).toLocaleString('fr-FR')} ${act.devise}` : 'Inclus'}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-[#5B6B6E]">
+                        {act.categorie} {act.duree ? `• ${act.duree}` : ''}
+                      </p>
+                      {act.description && <p className="mt-1.5 text-[#4A5B5E]">{act.description}</p>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* ---------- Avis des voyageurs ---------- */}
             <div className="space-y-5 border-t border-[#E3EAE8] pt-6">
@@ -887,10 +1010,10 @@ function ClientPortal() {
                             {rev.reponse_admin && (
                               <div className="mt-3 flex gap-2.5 border-l-2 border-[#CFE0DC] pl-3.5">
                                 <img
-                                      src="/logo .png"
-                                      alt="Honey Group"
-                                      className="mt-0.5 h-8 w-8 shrink-0 rounded-full ring-1 ring-[#D5DEDB]"
-                                    />
+                                  src="/logo .png"
+                                  alt="Honey Group"
+                                  className="mt-0.5 h-8 w-8 shrink-0 rounded-full ring-1 ring-[#D5DEDB]"
+                                />
                                 <div className="min-w-0 flex-1 rounded-xl rounded-tl-sm bg-[#F4F7F6] px-3.5 py-2.5">
                                   <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#0F2A2E]">
                                     Honey Group
@@ -937,11 +1060,30 @@ function ClientPortal() {
               </h3>
               <CloseButton onClick={() => setShowAuthModal(false)} />
             </div>
-            <p className="text-sm text-[#5B6B6E]">Inscrivez-vous ou connectez-vous pour enregistrer votre demande de réservation.</p>
+            <p className="text-sm text-[#5B6B6E]">
+              Inscrivez-vous ou connectez-vous pour enregistrer votre demande de réservation.
+            </p>
             {authError && <div className={C.alert}>{authError}</div>}
             <form onSubmit={handleAuthSubmit} className="space-y-3.5">
               {authMode === 'register' && (
                 <>
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-[#2A3F43]">
+                      Photo de profil (facultatif)
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-dashed border-[#D5DEDB] bg-[#F4F7F6] px-3.5 py-2.5 text-xs text-[#2A3F43] hover:border-[#0E5C5C]">
+                      <Camera size={16} className="shrink-0 text-[#0E5C5C]" />
+                      <span className="truncate">
+                        {avatarFile ? avatarFile.name : 'Choisir une image (JPG, PNG)...'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => setAvatarFile(e.target.files?.[0] || null)}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
                   <Field label="Nom complet">
                     <input type="text" value={authForm.nom} onChange={setAuth('nom')} className={C.field} required />
                   </Field>
@@ -954,7 +1096,24 @@ function ClientPortal() {
                 <input type="email" value={authForm.email} onChange={setAuth('email')} className={C.field} required />
               </Field>
               <Field label="Mot de passe (6 caractères minimum)">
-                <input type="password" value={authForm.password} onChange={setAuth('password')} className={C.field} required minLength={6} />
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={authForm.password}
+                    onChange={setAuth('password')}
+                    className={`${C.field} pr-11`}
+                    required
+                    minLength={6}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-[#5B6B6E] transition-colors hover:text-[#14262A]"
+                  >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
               </Field>
               <button type="submit" disabled={submitting} className={`${C.btn} w-full`}>
                 {submitting ? 'Chargement...' : authMode === 'register' ? 'Créer mon compte et continuer' : 'Se connecter'}
@@ -962,8 +1121,12 @@ function ClientPortal() {
             </form>
             <p className="text-center text-sm text-[#5B6B6E]">
               {authMode === 'register' ? 'Déjà inscrit ?' : 'Pas encore de compte ?'}{' '}
-              <button type="button" onClick={() => setAuthMode(authMode === 'register' ? 'login' : 'register')} className="font-semibold text-[#0E5C5C] underline-offset-4 hover:underline">
-                {authMode === 'register' ? 'Se connecter' : 'S\'inscrire'}
+              <button
+                type="button"
+                onClick={() => setAuthMode(authMode === 'register' ? 'login' : 'register')}
+                className="font-semibold text-[#0E5C5C] underline-offset-4 hover:underline"
+              >
+                {authMode === 'register' ? 'Se connecter' : "S'inscrire"}
               </button>
             </p>
           </div>
